@@ -1,6 +1,15 @@
 // Deploy marker: keeps the Worker version synchronized with the static catalog assets.
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const cors = (response) => { const headers = new Headers(response.headers); headers.set('access-control-allow-origin', '*'); headers.set('access-control-allow-headers', 'content-type, authorization, x-admin-password, x-webhook-signature'); headers.set('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS'); return new Response(response.body, { status: response.status, statusText: response.statusText, headers }); };
+const utf8Asset = async (assets, request) => {
+  const response = await assets.fetch(request);
+  const headers = new Headers(response.headers);
+  const type = headers.get('content-type') || '';
+  if (/text\/html|text\/css|javascript|json/i.test(type) && !/charset=/i.test(type)) {
+    headers.set('content-type', `${type}; charset=utf-8`);
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
 const safeId = () => `LFF-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 const fallbackProducts = {
   '047': { id: '047', name: 'Vampiro Royale', price: 249.90, category: 'Full Evo', level: 72, skins: 86, description: 'Colecao lendaria com skins evolutivas e pacote exclusivo.', featured: 1 },
@@ -146,7 +155,7 @@ export default { async fetch(request, env) {
     let response;
     if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') {
       const assetUrl = new URL('/admin.html', request.url);
-      response = await env.ASSETS.fetch(new Request(assetUrl.toString(), {
+      response = await utf8Asset(env.ASSETS, new Request(assetUrl.toString(), {
         method: 'GET',
         headers: new Headers(request.headers),
       }));
@@ -155,7 +164,7 @@ export default { async fetch(request, env) {
     else if (url.pathname === '/api/catalog' || url.pathname === '/api/testimonials') response = await publicApi(request, env, url);
     else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
-    else response = await env.ASSETS.fetch(new Request(request));
+    else response = await utf8Asset(env.ASSETS, new Request(request));
     return cors(response);
   } catch (error) { return cors(json({ error: 'Erro interno no servidor.', detail: error.message }, 500)); }
 } };
