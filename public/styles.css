@@ -12,3 +12,10 @@
 .orb,.card-glow,.testimonials:after{filter:none!important}
 .product-image{contain:layout paint;content-visibility:auto}
 .product-image>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+
+.brand,h1,h2,h3,.hero-card,.product-title-row h3,.section-heading h2,.quote-content blockquote,.benefit-grid h3,.faq-list summary{font-family:Inter,Arial,sans-serif!important}
+.product-image{height:150px!important}
+.product-info{padding:13px!important}
+.product-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:0!important;max-height:3em}
+.product-card{cursor:pointer}
+.product-detail-description{white-space:pre-wrap;word-break:break-word;line-height:1.7}
