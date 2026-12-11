@@ -66,6 +66,14 @@ async function adminApi(request, env, url) {
     const { results } = await env.DB.prepare('SELECT * FROM products ORDER BY created_at DESC').all();
     return json({ products: results || [] });
   }
+  if (request.method === 'GET' && url.pathname === '/api/admin/orders') {
+    const { results } = await env.DB.prepare(`SELECT orders.*, products.name AS product_name FROM orders LEFT JOIN products ON products.id = orders.product_id ORDER BY orders.created_at DESC`).all();
+    return json({ orders: results || [] });
+  }
+  if (request.method === 'GET' && url.pathname === '/api/admin/reviews') {
+    const { results } = await env.DB.prepare('SELECT * FROM testimonials ORDER BY created_at DESC').all();
+    return json({ reviews: results || [] });
+  }
   if (request.method === 'POST' && url.pathname === '/api/admin/products') {
     const body = await request.json().catch(() => null);
     if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preço são obrigatórios.' }, 400);
@@ -73,6 +81,35 @@ async function adminApi(request, env, url) {
     await env.DB.prepare('INSERT INTO products (id,name,price,category,level,skins,description,images,featured,status) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .bind(id, body.name, Number(body.price), body.category || 'Raras', Number(body.level || 0), Number(body.skins || 0), body.description || '', JSON.stringify(body.images || []), body.featured ? 1 : 0, body.status || 'available').run();
     return json({ ok: true, id });
+  }
+  if (request.method === 'PUT' && url.pathname.startsWith('/api/admin/products/')) {
+    const id = decodeURIComponent(url.pathname.split('/').pop());
+    const body = await request.json().catch(() => null);
+    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preço são obrigatórios.' }, 400);
+    await env.DB.prepare('UPDATE products SET name=?, price=?, category=?, level=?, skins=?, description=?, images=?, featured=?, status=? WHERE id=?')
+      .bind(body.name, Number(body.price), body.category || 'Raras', Number(body.level || 0), Number(body.skins || 0), body.description || '', JSON.stringify(body.images || []), body.featured ? 1 : 0, body.status || 'available', id).run();
+    return json({ ok: true });
+  }
+  if (request.method === 'POST' && url.pathname === '/api/admin/reviews') {
+    const body = await request.json().catch(() => null);
+    if (!body?.name || !body?.text) return json({ error: 'Nome e texto são obrigatórios.' }, 400);
+    const id = String(body.id || `R${Date.now()}`);
+    await env.DB.prepare('INSERT INTO testimonials (id,name,text,rating,verified,published) VALUES (?,?,?,?,?,?)')
+      .bind(id, body.name, body.text, Math.min(5, Math.max(1, Number(body.rating || 5))), body.verified ? 1 : 0, body.published === false ? 0 : 1).run();
+    return json({ ok: true, id });
+  }
+  if (request.method === 'PUT' && url.pathname.startsWith('/api/admin/reviews/')) {
+    const id = decodeURIComponent(url.pathname.split('/').pop());
+    const body = await request.json().catch(() => null);
+    if (!body?.name || !body?.text) return json({ error: 'Nome e texto são obrigatórios.' }, 400);
+    await env.DB.prepare('UPDATE testimonials SET name=?, text=?, rating=?, verified=?, published=? WHERE id=?')
+      .bind(body.name, body.text, Math.min(5, Math.max(1, Number(body.rating || 5))), body.verified ? 1 : 0, body.published === false ? 0 : 1, id).run();
+    return json({ ok: true });
+  }
+  if (request.method === 'DELETE' && url.pathname.startsWith('/api/admin/reviews/')) {
+    const id = decodeURIComponent(url.pathname.split('/').pop());
+    await env.DB.prepare('DELETE FROM testimonials WHERE id = ?').bind(id).run();
+    return json({ ok: true });
   }
   if (request.method === 'DELETE' && url.pathname.startsWith('/api/admin/products/')) {
     const id = decodeURIComponent(url.pathname.split('/').pop());
