@@ -55,12 +55,40 @@ async function nexusWebhook(request, env) {
   return json({ received: true });
 }
 
+function adminPassword(request, env) {
+  const supplied = request.headers.get('X-Admin-Password') || '';
+  return Boolean(env.ADMIN_PASSWORD && supplied && supplied === env.ADMIN_PASSWORD);
+}
+
+async function adminApi(request, env, url) {
+  if (!adminPassword(request, env)) return json({ error: 'Acesso administrativo negado.' }, 401);
+  if (request.method === 'GET' && url.pathname === '/api/admin/products') {
+    const { results } = await env.DB.prepare('SELECT * FROM products ORDER BY created_at DESC').all();
+    return json({ products: results || [] });
+  }
+  if (request.method === 'POST' && url.pathname === '/api/admin/products') {
+    const body = await request.json().catch(() => null);
+    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preço são obrigatórios.' }, 400);
+    const id = String(body.id || `A${Date.now()}`);
+    await env.DB.prepare('INSERT INTO products (id,name,price,category,level,skins,description,images,featured,status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind(id, body.name, Number(body.price), body.category || 'Raras', Number(body.level || 0), Number(body.skins || 0), body.description || '', JSON.stringify(body.images || []), body.featured ? 1 : 0, body.status || 'available').run();
+    return json({ ok: true, id });
+  }
+  if (request.method === 'DELETE' && url.pathname.startsWith('/api/admin/products/')) {
+    const id = decodeURIComponent(url.pathname.split('/').pop());
+    await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
+    return json({ ok: true });
+  }
+  return json({ error: 'Rota administrativa não encontrada.' }, 404);
+}
+
 export default { async fetch(request, env) {
   if (request.method === 'OPTIONS') return cors(new Response(null, { status: 204 }));
   const url = new URL(request.url);
   try {
     let response;
-    if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
+    if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
+    else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
     else response = await env.ASSETS.fetch(request);
     return cors(response);
