@@ -1,12 +1,20 @@
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const cors = (response) => { response.headers.set('access-control-allow-origin', '*'); response.headers.set('access-control-allow-headers', 'content-type, authorization, x-webhook-signature'); response.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS'); return response; };
 const safeId = () => `LFF-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+const fallbackProducts = {
+  '047': { id: '047', name: 'Vampiro Royale', price: 249.90, category: 'Full Evo', level: 72, skins: 86 },
+  '082': { id: '082', name: 'Aguia de Fogo', price: 179.90, category: 'Raras', level: 68, skins: 64 },
+  '103': { id: '103', name: 'Neon Samurai', price: 319.90, category: 'Full Evo', level: 79, skins: 112 },
+  '116': { id: '116', name: 'Lendario Classico', price: 129.90, category: 'Raras', level: 61, skins: 48 },
+  '128': { id: '128', name: 'Rush Economico', price: 79.90, category: 'Baratas', level: 53, skins: 31 },
+  '141': { id: '141', name: 'Crimson Street', price: 99.90, category: 'Baratas', level: 57, skins: 38 }
+};
 
 async function createPix(request, env) {
   if (!env.NEXUS_API_KEY) return json({ error: 'Nexus ainda não foi configurado no Cloudflare Secrets.' }, 503);
   const body = await request.json().catch(() => null);
   if (!body?.productId || !body?.name || !body?.email || !body?.phone) return json({ error: 'Preencha nome, e-mail e WhatsApp.' }, 400);
-  const product = await env.DB.prepare('SELECT * FROM products WHERE id = ? AND status = ?').bind(body.productId, 'available').first();
+  const product = await env.DB.prepare('SELECT * FROM products WHERE id = ? AND status = ?').bind(body.productId, 'available').first() || fallbackProducts[String(body.productId)];
   if (!product) return json({ error: 'Essa conta não está disponível.' }, 404);
   const orderId = safeId();
   const amount = Number(product.price);
