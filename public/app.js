@@ -18,6 +18,7 @@ let testimonials=JSON.parse(localStorage.getItem('lucasff_testimonials')||'null'
 products=products.map(p=>({...p,images:(p.images||[]).filter(src=>!String(src).startsWith('data:')||String(src).length<250000)}));
 const $=s=>document.querySelector(s);let selected=null;let category='Todas';
 function normalizeText(value){const text=String(value??'');if(!/[ÃÂâð]/.test(text))return text;try{return decodeURIComponent(escape(text))}catch{return text}}
+function fixPageEncoding(){document.title=normalizeText(document.title);document.querySelectorAll('body *').forEach(el=>{if(el.children.length===0&&el.textContent)el.textContent=normalizeText(el.textContent)})}
 function money(n){return n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
 function persist(){try{const compact=products.map(p=>({...p,images:(p.images||[]).filter(src=>!String(src).startsWith('data:')||String(src).length<400000)}));localStorage.setItem('lucasff_products',JSON.stringify(compact));localStorage.setItem('lucasff_testimonials',JSON.stringify(testimonials))}catch(error){console.warn('Cache local cheio; mantendo os dados apenas na sessao.',error)}}
 async function syncPublicData(){try{const [catalogResponse,reviewsResponse]=await Promise.all([fetch('/api/catalog'),fetch('/api/testimonials')]);if(catalogResponse.ok){const data=await catalogResponse.json();if(Array.isArray(data.products)){products=data.products.map(p=>({...p,desc:p.description||p.desc||'',images:typeof p.images==='string'?JSON.parse(p.images||'[]'):p.images||[]}));}}if(reviewsResponse.ok){const data=await reviewsResponse.json();if(Array.isArray(data.reviews))testimonials=data.reviews;}persist();render()}catch(error){console.warn('Dados remotos indisponiveis; usando catalogo local.',error);render()}}
@@ -79,4 +80,5 @@ syncPublicData=async()=>{
 };
 render();
 syncPublicData();
+fixPageEncoding();
 })();
