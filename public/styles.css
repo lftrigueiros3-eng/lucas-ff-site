@@ -7,3 +7,8 @@
 /* Ajustes finais: sem card de destaque e descrição preservada. */
 .hero-card{display:none!important}
 .product-desc,.product-detail-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.noise{background:radial-gradient(circle at 20% 10%,#9d62ff12,transparent 35%),radial-gradient(circle at 85% 20%,#7137db0d,transparent 32%)!important;opacity:.025!important}
+.site-header{backdrop-filter:none!important;background:rgba(8,7,13,.96)!important}
+.orb,.card-glow,.testimonials:after{filter:none!important}
+.product-image{contain:layout paint;content-visibility:auto}
+.product-image>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block}
