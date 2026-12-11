@@ -49,11 +49,11 @@ async function publicApi(request, env, url) {
 }
 
 async function createPix(request, env) {
-  if (!env.NEXUS_API_KEY) return json({ error: 'Nexus ainda não foi configurado no Cloudflare Secrets.' }, 503);
+  if (!env.NEXUS_API_KEY) return json({ error: 'Nexus ainda nÃ£o foi configurado no Cloudflare Secrets.' }, 503);
   const body = await request.json().catch(() => null);
   if (!body?.productId || !body?.name || !body?.email || !body?.phone) return json({ error: 'Preencha nome, e-mail e WhatsApp.' }, 400);
   const product = await env.DB.prepare('SELECT * FROM products WHERE id = ? AND status = ?').bind(body.productId, 'available').first() || fallbackProducts[String(body.productId)];
-  if (!product) return json({ error: 'Essa conta não está disponível.' }, 404);
+  if (!product) return json({ error: 'Essa conta nÃ£o estÃ¡ disponÃ­vel.' }, 404);
   const orderId = safeId();
   const amount = Number(product.price);
   await env.DB.prepare('INSERT INTO orders (id, product_id, customer_name, customer_email, customer_phone, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(orderId, product.id, body.name, body.email, body.phone, amount).run();
@@ -63,29 +63,34 @@ async function createPix(request, env) {
   let gateway = {};
   try { gateway = nexusRaw ? JSON.parse(nexusRaw) : {}; } catch { gateway = {}; }
   if (!nexusResponse.ok) return json({ error: gateway.message || gateway.error || `Nexus respondeu com HTTP ${nexusResponse.status}.`, detail: nexusRaw.slice(0, 500) }, 502);
-  if (!nexusRaw || !Object.keys(gateway).length) return json({ error: 'A Nexus respondeu vazia ou em formato inválido.', detail: `HTTP ${nexusResponse.status}` }, 502);
+  if (!nexusRaw || !Object.keys(gateway).length) return json({ error: 'A Nexus respondeu vazia ou em formato invÃ¡lido.', detail: `HTTP ${nexusResponse.status}` }, 502);
   const tx = gateway.transaction || gateway;
   await env.DB.prepare('UPDATE orders SET nexus_id = ?, nexus_txid = ? WHERE id = ?').bind(tx.id || null, tx.txid || null, orderId).run();
   return json({ orderId, transaction: tx });
 }
 
 async function createFlevoPix(request, env) {
-  if (!env.FLEVOPAY_API_KEY) return json({ error: 'FlevoPay ainda não foi configurada no Cloudflare Secrets.' }, 503);
+  const apiKey = String(env.FLEVOPAY_API_KEY || '').trim();
+  if (!apiKey) return json({ error: 'FlevoPay ainda nÃ£o foi configurada no Cloudflare Secrets.' }, 503);
   const body = await request.json().catch(() => null);
   if (!body?.productId || !body?.name || !body?.email || !body?.phone || !body?.document) return json({ error: 'Preencha nome, e-mail, WhatsApp e CPF/CNPJ.' }, 400);
   const product = await env.DB.prepare('SELECT * FROM products WHERE id = ? AND status = ?').bind(body.productId, 'available').first() || fallbackProducts[String(body.productId)];
-  if (!product) return json({ error: 'Essa conta não está disponível.' }, 404);
+  if (!product) return json({ error: 'Essa conta nÃ£o estÃ¡ disponÃ­vel.' }, 404);
   const orderId = safeId();
   const amountReais = Number(product.price);
   const amount = Math.round(amountReais * 100);
   await env.DB.prepare('INSERT INTO orders (id, product_id, customer_name, customer_email, customer_phone, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(orderId, product.id, body.name, body.email, body.phone, amountReais).run();
-  const base = String(env.FLEVOPAY_API_BASE_URL || 'https://pagamento-processador.org.ua').replace(/\/$/, '');
+  const base = String(env.FLEVOPAY_API_BASE_URL || 'https://pagamento-processador.org.ua').trim().replace(/\/$/, '');
   const payload = { amount, description: `LUCAS FF - ${product.name}`, reference: orderId, source: 'api_externa', postback_url: `${env.SITE_URL || new URL(request.url).origin}/api/webhooks/flevopay`, customer: { name: body.name, email: body.email, phone: String(body.phone).replace(/\D/g, ''), document: String(body.document).replace(/\D/g, '') } };
-  const response = await fetch(`${base}/api/v1/transaction`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.FLEVOPAY_API_KEY }, body: JSON.stringify(payload) });
+  const response = await fetch(`${base}/api/v1/transaction`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'x-api-key': apiKey, authorization: `Bearer ${apiKey}` }, body: JSON.stringify(payload) });
   const raw = await response.text();
   let gateway = {}; try { gateway = raw ? JSON.parse(raw) : {}; } catch { gateway = {}; }
-  if (!response.ok) return json({ error: gateway.message || gateway.error || `FlevoPay respondeu com HTTP ${response.status}.`, detail: raw.slice(0, 500) }, 502);
-  if (!raw || !Object.keys(gateway).length) return json({ error: 'A FlevoPay respondeu vazia ou em formato inválido.', detail: `HTTP ${response.status}` }, 502);
+  if (!response.ok) {
+    const gatewayMessage = gateway.message || gateway.error || gateway.detail || gateway.reason;
+    const error = gatewayMessage || `FlevoPay respondeu com HTTP ${response.status}.`;
+    return json({ error, detail: `HTTP ${response.status}` }, 502);
+  }
+  if (!raw || !Object.keys(gateway).length) return json({ error: 'A FlevoPay respondeu vazia ou em formato invÃ¡lido.', detail: `HTTP ${response.status}` }, 502);
   const envelope = gateway.transaction || gateway.data || gateway;
   const tx = envelope.transaction || envelope;
   const qrBase64 = tx.qr_code_base64 || envelope.qr_code_base64 || gateway.qr_code_base64 || '';
@@ -109,7 +114,7 @@ async function validSignature(request, raw, secret) {
 
 async function nexusWebhook(request, env) {
   const raw = await request.text();
-  if (!(await validSignature(request, raw, env.NEXUS_WEBHOOK_SECRET))) return json({ error: 'Assinatura inválida.' }, 401);
+  if (!(await validSignature(request, raw, env.NEXUS_WEBHOOK_SECRET))) return json({ error: 'Assinatura invÃ¡lida.' }, 401);
   const event = JSON.parse(raw);
   const eventName = event.event || request.headers.get('X-Webhook-Event');
   if (eventName !== 'payment.confirmed') return json({ received: true });
@@ -120,7 +125,7 @@ async function nexusWebhook(request, env) {
 
 async function flevoWebhook(request, env) {
   const event = await request.json().catch(() => null);
-  if (!event) return json({ error: 'JSON inválido.' }, 400);
+  if (!event) return json({ error: 'JSON invÃ¡lido.' }, 400);
   const status = String(event.status || '').toLowerCase();
   const orderId = event.external_id || event.store_reference || event.reference || event.id;
   if (orderId) {
@@ -152,7 +157,7 @@ async function adminApi(request, env, url) {
   }
   if (request.method === 'POST' && pathname === '/api/admin/products') {
     const body = await request.json().catch(() => null);
-    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preço são obrigatórios.' }, 400);
+    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preÃ§o sÃ£o obrigatÃ³rios.' }, 400);
     const id = String(body.id || `A${Date.now()}`);
     await env.DB.prepare('INSERT INTO products (id,name,price,category,level,skins,description,images,video_url,featured,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .bind(id, body.name, Number(body.price), body.category || 'Raras', Number(body.level || 0), Number(body.skins || 0), body.description || '', JSON.stringify(body.images || []), cleanVideoUrl(body.video_url), body.featured ? 1 : 0, body.status || 'available').run();
@@ -161,14 +166,14 @@ async function adminApi(request, env, url) {
   if (request.method === 'PUT' && pathname.startsWith('/api/admin/products/')) {
     const id = decodeURIComponent(pathname.split('/').pop());
     const body = await request.json().catch(() => null);
-    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preço são obrigatórios.' }, 400);
+    if (!body?.name || !Number.isFinite(Number(body.price))) return json({ error: 'Nome e preÃ§o sÃ£o obrigatÃ³rios.' }, 400);
     await env.DB.prepare('UPDATE products SET name=?, price=?, category=?, level=?, skins=?, description=?, images=?, video_url=?, featured=?, status=? WHERE id=?')
       .bind(body.name, Number(body.price), body.category || 'Raras', Number(body.level || 0), Number(body.skins || 0), body.description || '', JSON.stringify(body.images || []), cleanVideoUrl(body.video_url), body.featured ? 1 : 0, body.status || 'available', id).run();
     return json({ ok: true });
   }
   if (request.method === 'POST' && pathname === '/api/admin/reviews') {
     const body = await request.json().catch(() => null);
-    if (!body?.name || !body?.text) return json({ error: 'Nome e texto são obrigatórios.' }, 400);
+    if (!body?.name || !body?.text) return json({ error: 'Nome e texto sÃ£o obrigatÃ³rios.' }, 400);
     const id = String(body.id || `R${Date.now()}`);
     await env.DB.prepare('INSERT INTO testimonials (id,name,text,rating,verified,published) VALUES (?,?,?,?,?,?)')
       .bind(id, body.name, body.text, Math.min(5, Math.max(1, Number(body.rating || 5))), body.verified ? 1 : 0, body.published === false ? 0 : 1).run();
@@ -177,7 +182,7 @@ async function adminApi(request, env, url) {
   if (request.method === 'PUT' && pathname.startsWith('/api/admin/reviews/')) {
     const id = decodeURIComponent(pathname.split('/').pop());
     const body = await request.json().catch(() => null);
-    if (!body?.name || !body?.text) return json({ error: 'Nome e texto são obrigatórios.' }, 400);
+    if (!body?.name || !body?.text) return json({ error: 'Nome e texto sÃ£o obrigatÃ³rios.' }, 400);
     await env.DB.prepare('UPDATE testimonials SET name=?, text=?, rating=?, verified=?, published=? WHERE id=?')
       .bind(body.name, body.text, Math.min(5, Math.max(1, Number(body.rating || 5))), body.verified ? 1 : 0, body.published === false ? 0 : 1, id).run();
     return json({ ok: true });
@@ -192,7 +197,7 @@ async function adminApi(request, env, url) {
     await env.DB.prepare('DELETE FROM products WHERE id = ?').bind(id).run();
     return json({ ok: true });
   }
-  return json({ error: 'Rota administrativa não encontrada.' }, 404);
+  return json({ error: 'Rota administrativa nÃ£o encontrada.' }, 404);
 }
 
 export default { async fetch(request, env) {
@@ -218,3 +223,4 @@ export default { async fetch(request, env) {
     return cors(response);
   } catch (error) { return cors(json({ error: 'Erro interno no servidor.', detail: error.message }, 500)); }
 } };
+
