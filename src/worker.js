@@ -69,6 +69,28 @@ async function createPix(request, env) {
   return json({ orderId, transaction: tx });
 }
 
+async function createFlevoPix(request, env) {
+  if (!env.FLEVOPAY_API_KEY) return json({ error: 'FlevoPay ainda não foi configurada no Cloudflare Secrets.' }, 503);
+  const body = await request.json().catch(() => null);
+  if (!body?.productId || !body?.name || !body?.email || !body?.phone || !body?.document) return json({ error: 'Preencha nome, e-mail, WhatsApp e CPF/CNPJ.' }, 400);
+  const product = await env.DB.prepare('SELECT * FROM products WHERE id = ? AND status = ?').bind(body.productId, 'available').first() || fallbackProducts[String(body.productId)];
+  if (!product) return json({ error: 'Essa conta não está disponível.' }, 404);
+  const orderId = safeId();
+  const amountReais = Number(product.price);
+  const amount = Math.round(amountReais * 100);
+  await env.DB.prepare('INSERT INTO orders (id, product_id, customer_name, customer_email, customer_phone, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(orderId, product.id, body.name, body.email, body.phone, amountReais).run();
+  const base = String(env.FLEVOPAY_API_BASE_URL || 'https://pagamento-processador.org.ua').replace(/\/$/, '');
+  const payload = { amount, description: `LUCAS FF - ${product.name}`, reference: orderId, source: 'api_externa', postback_url: `${env.SITE_URL || new URL(request.url).origin}/api/webhooks/flevopay`, customer: { name: body.name, email: body.email, phone: String(body.phone).replace(/\D/g, ''), document: String(body.document).replace(/\D/g, '') } };
+  const response = await fetch(`${base}/api/v1/transaction`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.FLEVOPAY_API_KEY }, body: JSON.stringify(payload) });
+  const raw = await response.text();
+  let gateway = {}; try { gateway = raw ? JSON.parse(raw) : {}; } catch { gateway = {}; }
+  if (!response.ok) return json({ error: gateway.message || gateway.error || `FlevoPay respondeu com HTTP ${response.status}.`, detail: raw.slice(0, 500) }, 502);
+  if (!raw || !Object.keys(gateway).length) return json({ error: 'A FlevoPay respondeu vazia ou em formato inválido.', detail: `HTTP ${response.status}` }, 502);
+  const tx = gateway.transaction || gateway.data || gateway;
+  await env.DB.prepare('UPDATE orders SET nexus_id = ?, nexus_txid = ? WHERE id = ?').bind(tx.transaction_id || tx.id || null, tx.id || tx.transaction_id || null, orderId).run();
+  return json({ orderId, transaction: { ...tx, qr_code_base64: tx.qr_code_base64 || '', pix_copia_cola: tx.qr_code || tx.pix_code || tx.pix_copia_cola || '' } });
+}
+
 async function validSignature(request, raw, secret) {
   if (!secret) return false;
   const header = request.headers.get('X-Webhook-Signature') || '';
@@ -90,6 +112,18 @@ async function nexusWebhook(request, env) {
   if (eventName !== 'payment.confirmed') return json({ received: true });
   const orderId = event.external_id || event.externalId;
   if (orderId) await env.DB.prepare("UPDATE orders SET status = 'PAID', paid_at = COALESCE(?, CURRENT_TIMESTAMP), nexus_txid = COALESCE(?, nexus_txid) WHERE id = ?").bind(event.paid_at || null, event.txid || null, orderId).run();
+  return json({ received: true });
+}
+
+async function flevoWebhook(request, env) {
+  const event = await request.json().catch(() => null);
+  if (!event) return json({ error: 'JSON inválido.' }, 400);
+  const status = String(event.status || '').toLowerCase();
+  const orderId = event.external_id || event.store_reference || event.reference || event.id;
+  if (orderId) {
+    const paid = status === 'approved';
+    await env.DB.prepare(`UPDATE orders SET status = ?, paid_at = ${paid ? 'COALESCE(?, CURRENT_TIMESTAMP)' : 'paid_at'}, nexus_txid = COALESCE(?, nexus_txid) WHERE id = ?`).bind(paid ? 'PAID' : status.toUpperCase(), paid ? (event.timestamp || null) : null, event.transaction_id || event.id || null, orderId).run();
+  }
   return json({ received: true });
 }
 
@@ -175,6 +209,8 @@ export default { async fetch(request, env) {
     else if (url.pathname === '/api/catalog' || url.pathname === '/api/testimonials') response = await publicApi(request, env, url);
     else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
+    else if (url.pathname === '/api/payments/flevopay/create' && request.method === 'POST') response = await createFlevoPix(request, env);
+    else if (url.pathname === '/api/webhooks/flevopay' && request.method === 'POST') response = await flevoWebhook(request, env);
     else response = await env.ASSETS.fetch(new Request(request));
     return cors(response);
   } catch (error) { return cors(json({ error: 'Erro interno no servidor.', detail: error.message }, 500)); }
