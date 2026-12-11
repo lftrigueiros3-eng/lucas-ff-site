@@ -1,4 +1,4 @@
-const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const cors = (response) => { const headers = new Headers(response.headers); headers.set('access-control-allow-origin', '*'); headers.set('access-control-allow-headers', 'content-type, authorization, x-admin-password, x-webhook-signature'); headers.set('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS'); return new Response(response.body, { status: response.status, statusText: response.statusText, headers }); };
 const cors = (response) => { response.headers.set('access-control-allow-origin', '*'); response.headers.set('access-control-allow-headers', 'content-type, authorization, x-webhook-signature'); response.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS'); return response; };
 const safeId = () => `LFF-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 const fallbackProducts = {
