@@ -146,13 +146,13 @@ export default { async fetch(request, env) {
     let response;
     if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') {
       const assetUrl = new URL('/admin.html', request.url);
-      response = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: 'GET', headers: request.headers }));
+      response = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
     }
     else if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
     else if (url.pathname === '/api/catalog' || url.pathname === '/api/testimonials') response = await publicApi(request, env, url);
     else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
-    else response = await env.ASSETS.fetch(request);
+    else response = await env.ASSETS.fetch(new Request(request));
     return cors(response);
   } catch (error) { return cors(json({ error: 'Erro interno no servidor.', detail: error.message }, 500)); }
 } };
