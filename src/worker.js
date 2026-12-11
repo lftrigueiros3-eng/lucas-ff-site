@@ -13,8 +13,12 @@ async function createPix(request, env) {
   await env.DB.prepare('INSERT INTO orders (id, product_id, customer_name, customer_email, customer_phone, amount) VALUES (?, ?, ?, ?, ?, ?)').bind(orderId, product.id, body.name, body.email, body.phone, amount).run();
   const payload = { amount, description: `LUCAS FF - ${product.name}`, external_id: orderId, webhook_url: `${env.SITE_URL || new URL(request.url).origin}/api/webhooks/nexus`, expiration: 3600, customer: { name: body.name, email: body.email, phone: body.phone }, product: { name: product.name, quantity: 1 }, reuse_pending: true };
   const nexusResponse = await fetch(`${env.NEXUS_BASE_URL || 'https://nexuspag.com'}/api/pix/create`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': env.NEXUS_API_KEY }, body: JSON.stringify(payload) });
-  const tx = await nexusResponse.json().catch(() => ({}));
-  if (!nexusResponse.ok) return json({ error: tx.message || 'Nexus não aceitou a cobrança.' }, 502);
+  const nexusRaw = await nexusResponse.text();
+  let gateway = {};
+  try { gateway = nexusRaw ? JSON.parse(nexusRaw) : {}; } catch { gateway = {}; }
+  if (!nexusResponse.ok) return json({ error: gateway.message || gateway.error || `Nexus respondeu com HTTP ${nexusResponse.status}.`, detail: nexusRaw.slice(0, 500) }, 502);
+  if (!nexusRaw || !Object.keys(gateway).length) return json({ error: 'A Nexus respondeu vazia ou em formato inválido.', detail: `HTTP ${nexusResponse.status}` }, 502);
+  const tx = gateway.transaction || gateway;
   await env.DB.prepare('UPDATE orders SET nexus_id = ?, nexus_txid = ? WHERE id = ?').bind(tx.id || null, tx.txid || null, orderId).run();
   return json({ orderId, transaction: tx });
 }
@@ -36,10 +40,10 @@ async function nexusWebhook(request, env) {
   const raw = await request.text();
   if (!(await validSignature(request, raw, env.NEXUS_WEBHOOK_SECRET))) return json({ error: 'Assinatura inválida.' }, 401);
   const event = JSON.parse(raw);
-  if (event.event !== 'payment.confirmed' && event.type !== 'payment.confirmed') return json({ received: true });
-  const data = event.data || event.payment || event;
-  const orderId = data.external_id || data.externalId;
-  if (orderId) await env.DB.prepare("UPDATE orders SET status = 'PAID', paid_at = CURRENT_TIMESTAMP, nexus_txid = COALESCE(?, nexus_txid) WHERE id = ?").bind(data.txid || null, orderId).run();
+  const eventName = event.event || request.headers.get('X-Webhook-Event');
+  if (eventName !== 'payment.confirmed') return json({ received: true });
+  const orderId = event.external_id || event.externalId;
+  if (orderId) await env.DB.prepare("UPDATE orders SET status = 'PAID', paid_at = COALESCE(?, CURRENT_TIMESTAMP), nexus_txid = COALESCE(?, nexus_txid) WHERE id = ?").bind(event.paid_at || null, event.txid || null, orderId).run();
   return json({ received: true });
 }
 
