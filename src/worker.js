@@ -2,13 +2,45 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), { status
 const cors = (response) => { response.headers.set('access-control-allow-origin', '*'); response.headers.set('access-control-allow-headers', 'content-type, authorization, x-webhook-signature'); response.headers.set('access-control-allow-methods', 'GET, POST, OPTIONS'); return response; };
 const safeId = () => `LFF-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 const fallbackProducts = {
-  '047': { id: '047', name: 'Vampiro Royale', price: 249.90, category: 'Full Evo', level: 72, skins: 86 },
-  '082': { id: '082', name: 'Aguia de Fogo', price: 179.90, category: 'Raras', level: 68, skins: 64 },
-  '103': { id: '103', name: 'Neon Samurai', price: 319.90, category: 'Full Evo', level: 79, skins: 112 },
-  '116': { id: '116', name: 'Lendario Classico', price: 129.90, category: 'Raras', level: 61, skins: 48 },
-  '128': { id: '128', name: 'Rush Economico', price: 79.90, category: 'Baratas', level: 53, skins: 31 },
-  '141': { id: '141', name: 'Crimson Street', price: 99.90, category: 'Baratas', level: 57, skins: 38 }
+  '047': { id: '047', name: 'Vampiro Royale', price: 249.90, category: 'Full Evo', level: 72, skins: 86, description: 'Colecao lendaria com skins evolutivas e pacote exclusivo.', featured: 1 },
+  '082': { id: '082', name: 'Aguia de Fogo', price: 179.90, category: 'Raras', level: 68, skins: 64, description: 'Conta com colecao de aguias, emotes e armas raras.', featured: 1 },
+  '103': { id: '103', name: 'Neon Samurai', price: 319.90, category: 'Full Evo', level: 79, skins: 112, description: 'Inventario completo para quem busca presenca no lobby.', featured: 0 },
+  '116': { id: '116', name: 'Legendario Classico', price: 129.90, category: 'Raras', level: 61, skins: 48, description: 'Itens classicos e raros em uma conta pronta para jogar.', featured: 1 },
+  '128': { id: '128', name: 'Rush Economico', price: 79.90, category: 'Baratas', level: 53, skins: 31, description: 'Otimo custo-beneficio para comecar com estilo.', featured: 0 },
+  '141': { id: '141', name: 'Crimson Street', price: 99.90, category: 'Baratas', level: 57, skins: 38, description: 'Visual urbano, emotes exclusivos e patente competitiva.', featured: 0 }
 };
+const fallbackTestimonials = [
+  { id: 't1', name: 'Gabriel Souza', text: 'Comprei de manha e ja estava jogando no almoco. A conta veio exatamente como no anuncio.', rating: 5, verified: 1 },
+  { id: 't2', name: 'Marina Alves', text: 'Atendimento muito rapido, explicaram tudo e me ajudaram ate eu conseguir entrar na conta.', rating: 5, verified: 1 },
+  { id: 't3', name: 'Ruan Martins', text: 'Gostei da organizacao e da clareza do anuncio. Recebi exatamente o que estava descrito.', rating: 4, verified: 1 }
+];
+
+async function publicApi(request, env, url) {
+  if (request.method !== 'GET') return json({ error: 'Metodo nao permitido.' }, 405);
+  if (url.pathname === '/api/catalog') {
+    let { results } = await env.DB.prepare("SELECT * FROM products WHERE status != 'sold' ORDER BY created_at DESC").all();
+    if (!results?.length) {
+      for (const product of Object.values(fallbackProducts)) {
+        await env.DB.prepare('INSERT OR IGNORE INTO products (id,name,price,category,level,skins,description,images,featured,status) VALUES (?,?,?,?,?,?,?,?,?,?)')
+          .bind(product.id, product.name, product.price, product.category, product.level, product.skins, product.description || '', '[]', product.featured || 0, 'available').run();
+      }
+      results = Object.values(fallbackProducts);
+    }
+    return json({ products: results });
+  }
+  if (url.pathname === '/api/testimonials') {
+    let { results } = await env.DB.prepare('SELECT * FROM testimonials WHERE published = 1 ORDER BY created_at DESC').all();
+    if (!results?.length) {
+      for (const review of fallbackTestimonials) {
+        await env.DB.prepare('INSERT OR IGNORE INTO testimonials (id,name,text,rating,verified,published) VALUES (?,?,?,?,?,1)')
+          .bind(review.id, review.name, review.text, review.rating, review.verified).run();
+      }
+      results = fallbackTestimonials;
+    }
+    return json({ reviews: results });
+  }
+  return json({ error: 'Rota publica nao encontrada.' }, 404);
+}
 
 async function createPix(request, env) {
   if (!env.NEXUS_API_KEY) return json({ error: 'Nexus ainda não foi configurado no Cloudflare Secrets.' }, 503);
@@ -126,6 +158,7 @@ export default { async fetch(request, env) {
     let response;
     if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') response = await env.ASSETS.fetch(new Request(new URL('/admin.html', request.url), request));
     else if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
+    else if (url.pathname === '/api/catalog' || url.pathname === '/api/testimonials') response = await publicApi(request, env, url);
     else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
     else response = await env.ASSETS.fetch(request);
