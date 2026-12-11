@@ -49,3 +49,6 @@ window.openAdmin = async function(){
 };
 if(location.hash==='#painel-lucas-ff')window.openAdmin();
 syncPublicData();
+
+// painel de producao em /admin
+if(location.hash==='#painel-lucas-ff') location.replace('/admin');
