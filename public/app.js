@@ -50,6 +50,7 @@ window.openAdmin = async function(){
 };
 if(location.hash==='#painel-lucas-ff')window.openAdmin();
 syncPublicData();
+document.querySelector('.hero-card')?.remove();
 // O painel de producao fica em /admin. O hash antigo nao deve abrir o painel local.
 if(location.hash==='#painel-lucas-ff') location.replace('/admin');
 
