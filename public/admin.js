@@ -1,18 +1,66 @@
 (() => {
   const root = document.querySelector('#adminRoot');
+  const nav = [...document.querySelectorAll('[data-section]')];
   let password = sessionStorage.getItem('lucasff_admin_password') || prompt('Senha do painel ADM:');
-  if (!password) { root.innerHTML = '<h1>Acesso cancelado</h1>'; return; }
-  const api = (path, options = {}) => fetch(path, { ...options, headers: { 'Content-Type': 'application/json', 'X-Admin-Password': password, ...(options.headers || {}) } });
+  let products = [], orders = [], reviews = [];
+  if (!password) { root.innerHTML = '<div class="box"><h1>Acesso cancelado</h1><p class="empty">Atualize a pagina para tentar novamente.</p></div>'; return; }
+
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;' }[c]));
-  async function list() { const response = await api('/api/admin/products'); if (response.status === 401) throw Error('Senha inválida.'); const data = await response.json(); sessionStorage.setItem('lucasff_admin_password', password); return data.products || []; }
-  async function render() {
-    try {
-      const products = await list();
-      root.innerHTML = `<h1>Painel ADM</h1><p>Gerencie as contas publicadas.</p><button id="new" class="primary-btn">+ Nova conta</button><section class="admin-list">${products.map(p => `<div class="admin-row"><div><strong>${esc(p.name)}</strong><small>#${esc(p.id)} · R$ ${Number(p.price).toFixed(2)} · ${esc(p.status || 'available')}</small></div><button class="admin-tab danger" data-delete="${esc(p.id)}">Excluir</button></div>`).join('') || '<p>Nenhuma conta cadastrada.</p>'}</section>`;
-      document.querySelector('#new').onclick = form;
-      document.querySelectorAll('[data-delete]').forEach(button => button.onclick = async () => { if (!confirm('Excluir esta conta?')) return; const response = await api('/api/admin/products/' + encodeURIComponent(button.dataset.delete), { method: 'DELETE' }); if (!response.ok) alert('Não foi possível excluir.'); else render(); });
-    } catch (error) { sessionStorage.removeItem('lucasff_admin_password'); root.innerHTML = `<h1>Acesso negado</h1><p>${esc(error.message)}</p><button class="primary-btn" onclick="location.reload()">Tentar novamente</button>`; }
+  const money = value => `R$ ${Number(value || 0).toFixed(2).replace('.', ',')}`;
+  const api = (path, options = {}) => fetch(path, { ...options, headers: { 'Content-Type': 'application/json', 'X-Admin-Password': password, ...(options.headers || {}) } });
+  async function call(path, options) {
+    const response = await api(path, options);
+    if (response.status === 401) throw new Error('Senha do painel invalida.');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Nao foi possivel concluir a operacao.');
+    sessionStorage.setItem('lucasff_admin_password', password);
+    return data;
   }
-  function form() { root.innerHTML = `<h1>Nova conta</h1><form id="form" class="form-grid"><label>Nome<input required name="name"></label><label>Preço<input required type="number" step="0.01" name="price"></label><label>Categoria<input name="category" value="Raras"></label><label>Nível<input type="number" name="level"></label><label>Skins<input type="number" name="skins"></label><label>Descrição<textarea name="description"></textarea></label><button class="primary-btn full-btn">Salvar conta</button></form><button id="back" class="admin-tab">Voltar</button>`; document.querySelector('#back').onclick = render; document.querySelector('#form').onsubmit = async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); const response = await api('/api/admin/products', { method: 'POST', body: JSON.stringify({ ...data, price: Number(data.price), level: Number(data.level || 0), skins: Number(data.skins || 0) }) }); if (!response.ok) alert((await response.json()).error || 'Não foi possível salvar.'); else render(); }; }
-  render();
+  async function loadAll() {
+    [products, orders, reviews] = await Promise.all([
+      call('/api/admin/products').then(data => data.products || []),
+      call('/api/admin/orders').then(data => data.orders || []),
+      call('/api/admin/reviews').then(data => data.reviews || [])
+    ]);
+  }
+  function setNav(section) { nav.forEach(button => button.classList.toggle('active', button.dataset.section === section)); }
+  function shell(title, subtitle, body) { root.innerHTML = `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div><span class="badge">● Painel protegido</span></div>${body}`; }
+  function overview() {
+    setNav('overview');
+    shell('Visao geral', 'Controle sua loja em um so lugar.', `<section class="cards"><div class="card"><strong>${products.length}</strong><small>Contas publicadas</small></div><div class="card"><strong>${orders.length}</strong><small>Pedidos registrados</small></div><div class="card"><strong>${orders.filter(o => String(o.status).toUpperCase() === 'PAID').length}</strong><small>Pagamentos aprovados</small></div><div class="card"><strong>${reviews.length}</strong><small>Avaliacoes cadastradas</small></div></section><section class="box"><div class="toolbar"><h2>Atalhos</h2><button class="primary" id="quickAccount">+ Cadastrar conta</button></div><p class="empty">Use o menu lateral para gerenciar contas, pedidos e avaliacoes.</p></section>`);
+    document.querySelector('#quickAccount').onclick = () => accountForm();
+  }
+  function productsView() {
+    setNav('products');
+    shell('Contas', 'Cadastre, edite ou remova os produtos publicados.', `<section class="box"><div class="toolbar"><h2>Catalogo</h2><button class="primary" id="newAccount">+ Nova conta</button></div><div>${products.map(productRow).join('') || '<p class="empty">Nenhuma conta cadastrada ainda.</p>'}</div></section>`);
+    document.querySelector('#newAccount').onclick = () => accountForm();
+    document.querySelectorAll('[data-edit-product]').forEach(button => button.onclick = () => accountForm(products.find(item => String(item.id) === button.dataset.editProduct)));
+    document.querySelectorAll('[data-delete-product]').forEach(button => button.onclick = async () => { if (!confirm('Excluir esta conta do catalogo?')) return; try { await call('/api/admin/products/' + encodeURIComponent(button.dataset.deleteProduct), { method: 'DELETE' }); await loadAll(); productsView(); } catch (error) { alert(error.message); } });
+  }
+  function productRow(product) { return `<div class="row"><div><strong>${esc(product.name)}</strong><small>#${esc(product.id)} · ${money(product.price)} · ${esc(product.category || 'Raras')} · ${esc(product.status || 'available')}</small></div><div class="actions"><button class="ghost" data-edit-product="${esc(product.id)}">Editar</button><button class="danger" data-delete-product="${esc(product.id)}">Excluir</button></div></div>`; }
+  function accountForm(product = {}) {
+    setNav('products');
+    const editing = Boolean(product.id);
+    let imageValues = [];
+    try { imageValues = Array.isArray(product.images) ? product.images : JSON.parse(product.images || '[]'); } catch (_) { imageValues = []; }
+    shell(editing ? 'Editar conta' : 'Nova conta', 'Preencha os dados que aparecem na vitrine.', `<section class="box"><form id="accountForm" class="form"><label>Nome da conta<input required name="name" value="${esc(product.name)}"></label><label>Preco<input required type="number" min="0" step="0.01" name="price" value="${esc(product.price || '')}"></label><label>Categoria<select name="category"><option ${product.category === 'Full Evo' ? 'selected' : ''}>Full Evo</option><option ${product.category === 'Raras' ? 'selected' : ''}>Raras</option><option ${product.category === 'Baratas' ? 'selected' : ''}>Baratas</option></select></label><label>Nivel<input type="number" min="0" name="level" value="${esc(product.level || 0)}"></label><label>Skins<input type="number" min="0" name="skins" value="${esc(product.skins || 0)}"></label><label>Status<select name="status"><option value="available" ${product.status !== 'sold' ? 'selected' : ''}>Disponivel</option><option value="sold" ${product.status === 'sold' ? 'selected' : ''}>Vendida</option></select></label><label style="grid-column:1/-1">Descricao<textarea name="description" rows="4">${esc(product.description)}</textarea></label><label style="grid-column:1/-1">Imagens (uma URL por linha)<textarea name="images" rows="3">${esc(imageValues.join('\n'))}</textarea></label><button class="primary" type="submit">${editing ? 'Salvar alteracoes' : 'Publicar conta'}</button></form><button class="ghost" id="back" style="margin-top:14px">Voltar para contas</button></section>`);
+    document.querySelector('#back').onclick = productsView;
+    document.querySelector('#accountForm').onsubmit = async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); const payload = { ...data, price: Number(data.price), level: Number(data.level || 0), skins: Number(data.skins || 0), images: data.images.split(/\r?\n/).map(item => item.trim()).filter(Boolean) }; try { await call(editing ? '/api/admin/products/' + encodeURIComponent(product.id) : '/api/admin/products', { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) }); await loadAll(); productsView(); } catch (error) { alert(error.message); } };
+  }
+  function ordersView() {
+    setNav('orders');
+    shell('Pedidos', 'Acompanhe os pagamentos recebidos pelo site.', `<section class="box"><div class="toolbar"><h2>Historico de pedidos</h2></div>${orders.map(order => `<div class="row"><div><strong>${esc(order.product_name || order.product_id)}</strong><small>${esc(order.customer_name)} · ${esc(order.customer_email)} · ${new Date(order.created_at).toLocaleString('pt-BR')}</small></div><span class="badge">${esc(order.status || 'PENDING')} · ${money((Number(order.amount) || 0) / 100)}</span></div>`).join('') || '<p class="empty">Nenhum pedido registrado ainda.</p>'}</section>`);
+  }
+  function reviewsView() {
+    setNav('reviews');
+    shell('Avaliacoes', 'Edite as opinioes que aparecem na vitrine.', `<section class="box"><div class="toolbar"><h2>Depoimentos</h2><button class="primary" id="newReview">+ Nova avaliacao</button></div>${reviews.map(reviewRow).join('') || '<p class="empty">Nenhuma avaliacao cadastrada ainda.</p>'}</section>`);
+    document.querySelector('#newReview').onclick = () => reviewForm();
+    document.querySelectorAll('[data-edit-review]').forEach(button => button.onclick = () => reviewForm(reviews.find(item => String(item.id) === button.dataset.editReview)));
+    document.querySelectorAll('[data-delete-review]').forEach(button => button.onclick = async () => { if (!confirm('Excluir esta avaliacao?')) return; try { await call('/api/admin/reviews/' + encodeURIComponent(button.dataset.deleteReview), { method: 'DELETE' }); await loadAll(); reviewsView(); } catch (error) { alert(error.message); } });
+  }
+  function reviewRow(review) { return `<div class="row"><div><strong>${esc(review.name)} · ${'★'.repeat(Number(review.rating || 0))}</strong><small>${esc(review.text)} · ${Number(review.published) ? 'Publicada' : 'Oculta'}</small></div><div class="actions"><button class="ghost" data-edit-review="${esc(review.id)}">Editar</button><button class="danger" data-delete-review="${esc(review.id)}">Excluir</button></div></div>`; }
+  function reviewForm(review = {}) { setNav('reviews'); const editing = Boolean(review.id); shell(editing ? 'Editar avaliacao' : 'Nova avaliacao', 'Controle nome, nota e texto exibido no site.', `<section class="box"><form id="reviewForm" class="form"><label>Nome<input required name="name" value="${esc(review.name)}"></label><label>Estrelas<select name="rating">${[1,2,3,4,5].map(n => `<option value="${n}" ${Number(review.rating || 5) === n ? 'selected' : ''}>${n} estrelas</option>`).join('')}</select></label><label style="grid-column:1/-1">Comentario<textarea required name="text" rows="5">${esc(review.text)}</textarea></label><button class="primary" type="submit">${editing ? 'Salvar avaliacao' : 'Publicar avaliacao'}</button></form><button class="ghost" id="backReview" style="margin-top:14px">Voltar</button></section>`); document.querySelector('#backReview').onclick = reviewsView; document.querySelector('#reviewForm').onsubmit = async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); try { await call(editing ? '/api/admin/reviews/' + encodeURIComponent(review.id) : '/api/admin/reviews', { method: editing ? 'PUT' : 'POST', body: JSON.stringify({ ...data, rating: Number(data.rating) }) }); await loadAll(); reviewsView(); } catch (error) { alert(error.message); } }; }
+  async function start() { try { await loadAll(); overview(); } catch (error) { sessionStorage.removeItem('lucasff_admin_password'); root.innerHTML = `<div class="box"><h1>Acesso negado</h1><p class="empty">${esc(error.message)}</p><button class="primary" onclick="location.reload()">Tentar novamente</button></div>`; } }
+  nav.forEach(button => button.onclick = () => ({ overview, products: productsView, orders: ordersView, reviews: reviewsView }[button.dataset.section])());
+  start();
 })();
