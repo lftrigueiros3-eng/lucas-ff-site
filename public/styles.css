@@ -19,3 +19,6 @@
 .product-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:0!important;max-height:3em}
 .product-card{cursor:pointer}
 .product-detail-description{white-space:pre-wrap;word-break:break-word;line-height:1.7}
+
+/* Evita carregar imagens de fundo duplicadas; o JavaScript injeta imagens lazy. */
+.product-image{background-image:none!important}
