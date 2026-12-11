@@ -17,23 +17,3 @@ database_id = "17e290ac-6c74-4618-8d39-e721c6e4c555"
 NEXUS_BASE_URL = "https://nexuspag.com"
 FLEVOPAY_API_BASE_URL = "https://pagamento-processador.org.ua"
 SITE_URL = "https://vtstoreff.com.br"
-name = "lucas-ff-site"
-main = "src/worker.js"
-compatibility_date = "2026-12-10"
-
-[assets]
-directory = "./public"
-binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/admin", "/admin/*"]
-
-[[d1_databases]]
-binding = "DB"
-database_name = "lucas-ff-db"
-database_id = "17e290ac-6c74-4618-8d39-e721c6e4c555"
-
-[vars]
-NEXUS_BASE_URL = "https://nexuspag.com"
-SITE_URL = "https://vtstoreff.com.br"
-
-# deploy refresh
