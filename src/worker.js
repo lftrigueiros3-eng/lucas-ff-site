@@ -87,7 +87,8 @@ export default { async fetch(request, env) {
   const url = new URL(request.url);
   try {
     let response;
-    if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
+    if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') response = await env.ASSETS.fetch(new Request(new URL('/admin.html', request.url), request));
+    else if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
     else if (url.pathname === '/api/payments/nexus/create' && request.method === 'POST') response = await createPix(request, env);
     else if (url.pathname === '/api/webhooks/nexus' && request.method === 'POST') response = await nexusWebhook(request, env);
     else response = await env.ASSETS.fetch(request);
