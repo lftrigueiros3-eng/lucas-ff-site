@@ -1,9 +1,9 @@
 (() => {
   const root = document.querySelector('#adminRoot');
   const nav = [...document.querySelectorAll('[data-section]')];
-  let password = sessionStorage.getItem('lucasff_admin_password') || prompt('Senha do painel ADM:');
+  let password = sessionStorage.getItem('lucasff_admin_password') || '';
   let products = [], orders = [], reviews = [];
-  if (!password) { root.innerHTML = '<div class="box"><h1>Acesso cancelado</h1><p class="empty">Atualize a pagina para tentar novamente.</p></div>'; return; }
+  function login() { root.innerHTML = '<section class="box" style="max-width:460px;margin:8vh auto"><h1>Acesso administrativo</h1><p class="empty">Entre com a senha do painel para gerenciar sua loja.</p><form id="loginForm"><label style="display:grid;gap:8px;color:var(--muted)">Senha<input required type="password" name="password" autocomplete="current-password" style="width:100%;background:#0b0b10;border:1px solid var(--line);border-radius:8px;color:#fff;padding:11px"></label><button class="primary" style="margin-top:16px;width:100%">Entrar no painel</button></form></section>'; document.querySelector('#loginForm').onsubmit = event => { event.preventDefault(); password = new FormData(event.target).get('password'); start(); }; }
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;' }[c]));
   const money = value => `R$ ${Number(value || 0).toFixed(2).replace('.', ',')}`;
@@ -62,5 +62,5 @@
   function reviewForm(review = {}) { setNav('reviews'); const editing = Boolean(review.id); shell(editing ? 'Editar avaliacao' : 'Nova avaliacao', 'Controle nome, nota e texto exibido no site.', `<section class="box"><form id="reviewForm" class="form"><label>Nome<input required name="name" value="${esc(review.name)}"></label><label>Estrelas<select name="rating">${[1,2,3,4,5].map(n => `<option value="${n}" ${Number(review.rating || 5) === n ? 'selected' : ''}>${n} estrelas</option>`).join('')}</select></label><label style="grid-column:1/-1">Comentario<textarea required name="text" rows="5">${esc(review.text)}</textarea></label><button class="primary" type="submit">${editing ? 'Salvar avaliacao' : 'Publicar avaliacao'}</button></form><button class="ghost" id="backReview" style="margin-top:14px">Voltar</button></section>`); document.querySelector('#backReview').onclick = reviewsView; document.querySelector('#reviewForm').onsubmit = async event => { event.preventDefault(); const data = Object.fromEntries(new FormData(event.target)); try { await call(editing ? '/api/admin/reviews/' + encodeURIComponent(review.id) : '/api/admin/reviews', { method: editing ? 'PUT' : 'POST', body: JSON.stringify({ ...data, rating: Number(data.rating) }) }); await loadAll(); reviewsView(); } catch (error) { alert(error.message); } }; }
   async function start() { try { await loadAll(); overview(); } catch (error) { sessionStorage.removeItem('lucasff_admin_password'); root.innerHTML = `<div class="box"><h1>Acesso negado</h1><p class="empty">${esc(error.message)}</p><button class="primary" onclick="location.reload()">Tentar novamente</button></div>`; } }
   nav.forEach(button => button.onclick = () => ({ overview, products: productsView, orders: ordersView, reviews: reviewsView }[button.dataset.section])());
-  start();
+  if (password) start(); else login();
 })();
