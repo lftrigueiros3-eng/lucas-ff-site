@@ -146,7 +146,10 @@ export default { async fetch(request, env) {
     let response;
     if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') {
       const assetUrl = new URL('/admin.html', request.url);
-      response = await env.ASSETS.fetch(new Request(assetUrl.toString(), request));
+      response = await env.ASSETS.fetch(new Request(assetUrl.toString(), {
+        method: 'GET',
+        headers: new Headers(request.headers),
+      }));
     }
     else if (url.pathname.startsWith('/api/admin/')) response = await adminApi(request, env, url);
     else if (url.pathname === '/api/catalog' || url.pathname === '/api/testimonials') response = await publicApi(request, env, url);
