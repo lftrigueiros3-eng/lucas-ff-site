@@ -16,3 +16,5 @@ database_id = "17e290ac-6c74-4618-8d39-e721c6e4c555"
 [vars]
 NEXUS_BASE_URL = "https://nexuspag.com"
 SITE_URL = "https://vtstoreff.com.br"
+
+# deploy refresh
