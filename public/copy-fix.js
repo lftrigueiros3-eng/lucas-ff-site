@@ -11,7 +11,6 @@
         try{el.textContent=decodeURIComponent(escape(el.textContent))}catch{}
       }
     });
-    document.querySelectorAll('[data-buy]').forEach((el)=>{el.innerHTML='Ver detalhes <span>?</span>'});
   }
   const observer=new MutationObserver(()=>{
     if(scheduled)return;
