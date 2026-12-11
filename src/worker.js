@@ -86,9 +86,12 @@ async function createFlevoPix(request, env) {
   let gateway = {}; try { gateway = raw ? JSON.parse(raw) : {}; } catch { gateway = {}; }
   if (!response.ok) return json({ error: gateway.message || gateway.error || `FlevoPay respondeu com HTTP ${response.status}.`, detail: raw.slice(0, 500) }, 502);
   if (!raw || !Object.keys(gateway).length) return json({ error: 'A FlevoPay respondeu vazia ou em formato inválido.', detail: `HTTP ${response.status}` }, 502);
-  const tx = gateway.transaction || gateway.data || gateway;
+  const envelope = gateway.transaction || gateway.data || gateway;
+  const tx = envelope.transaction || envelope;
+  const qrBase64 = tx.qr_code_base64 || envelope.qr_code_base64 || gateway.qr_code_base64 || '';
+  const pixCopyPaste = tx.qr_code || tx.pix_code || tx.pix_copia_cola || envelope.qr_code || gateway.qr_code || '';
   await env.DB.prepare('UPDATE orders SET nexus_id = ?, nexus_txid = ? WHERE id = ?').bind(tx.transaction_id || tx.id || null, tx.id || tx.transaction_id || null, orderId).run();
-  return json({ orderId, transaction: { ...tx, qr_code_base64: tx.qr_code_base64 || '', pix_copia_cola: tx.qr_code || tx.pix_code || tx.pix_copia_cola || '' } });
+  return json({ orderId, transaction: { ...tx, qr_code_base64: qrBase64, pix_copia_cola: pixCopyPaste } });
 }
 
 async function validSignature(request, raw, secret) {
